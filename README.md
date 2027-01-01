@@ -1,126 +1,38 @@
-# [CSV→JSON] Converter
+# CSV ↔ JSON Converter
 
-> Convert CSV files to JSON — drag-and-drop browser UI **and** a full-featured Node.js CLI. Zero dependencies.
+**2.0.0 release candidate** · [Review branch](https://github.com/sshnox/CSV-to-JSON-Converter/tree/v2-development)
 
----
+Convert CSV to JSON or export a flat JSON array as CSV. The browser and Node CLI share a dependency-free engine. Files stay on your computer.
 
-## ✨ Features
+## Browser
 
-### Browser App
-- **Drag-and-drop** or click to upload `.csv` files
-- **Live JSON preview** with syntax highlighting
-- **Table view** toggle to inspect parsed data
-- **Download** converted `.json` file instantly
-- **Paste** CSV directly from clipboard
-- Auto-detect delimiter (`,` `;` `\t` `|`)
-- Options: type casting, null handling, output format, indent
+Download this branch and open `index.html` with the adjacent `css` and `js` folders intact. Paste into the left pane or drop a UTF-8 file. Select **Table** to inspect the parsed records. In **Column settings**, rename a column or select **Text** to keep its original strings. Editing the source resets column settings.
 
-### CLI
-- Convert single files or batch (`*.csv`)
-- Pipe from stdin / write to stdout
-- `--output-dir` for batch output
-- Colorized output with timing stats
-- All the same options as the browser
+**Keyed** output requires unique, nonempty first-column values. The converter stops on unequal row widths and invalid quotes. Row numbers count nonempty logical CSV records, including the header. Leading zeros and unsafe integers stay strings. For exact decimal text, turn off automatic types and empty-to-null conversion.
 
-### Parser Engine
-- RFC 4180 compliant — handles quoted fields, escaped quotes, multiline fields
-- Auto type-casting: numbers, booleans, null
-- Three output formats: `array` | `object` (keyed) | `split`
-- Shared `converter.js` works in both browser and Node
+## CLI
 
----
+Use Node.js 16+ from the repository root. No install is required.
 
-## 🚀 Getting Started
-
-### Browser (GitHub Pages)
-1. Push to GitHub → Settings → Pages → main branch → Save
-2. Open `https://YOUR_USERNAME.github.io/csv-to-json`
-
-### CLI — Global install
-```bash
-npm install -g csv2json-cli
-csv2json data.csv
-```
-
-### CLI — Run locally
-```bash
-git clone https://github.com/YOUR_USERNAME/csv-to-json.git
-cd csv-to-json
-chmod +x bin/csv2json.js
-node bin/csv2json.js sample.csv
-```
-
----
-
-## ⌨️ CLI Usage
-
-```bash
-# Basic
-csv2json input.csv
-
-# Custom output path
-csv2json input.csv -o result.json
-
-# Semicolon-delimited, no header
-csv2json data.csv --delimiter ";" --no-header
-
-# Batch convert folder
-csv2json data/*.csv --output-dir ./json
-
-# Pipe
-cat data.csv | csv2json --stdin --stdout
-csv2json data.csv --stdout | jq '.[0]'
-
-# Options
-csv2json data.csv --format keyed --indent 4 --no-types --no-nulls
-```
-
-### All flags
-
-| Flag | Description | Default |
-|------|-------------|---------|
-| `-o, --output <file>` | Output file | same name as input |
-| `--output-dir <dir>` | Output dir for batch | — |
-| `-d, --delimiter <char>` | `auto`,`,`,`;`,`\t`,`\|` | `auto` |
-| `--no-header` | No header row | header on |
-| `--no-types` | Disable type casting | casting on |
-| `--no-nulls` | Keep empty as `""` | null on |
-| `-f, --format` | `array` \| `object` \| `split` | `array` |
-| `-i, --indent` | `2` \| `4` \| `tab` \| `0` | `2` |
-| `--stdout` | Print to stdout | off |
-| `--stdin` | Read from stdin | off |
-| `-q, --quiet` | Suppress output | off |
-
----
-
-## 🗂 Project Structure
-
-```
-csv-to-json/
-├── index.html          ← Browser app
-├── css/style.css       ← Terminal-green dark theme
-├── js/
-│   ├── converter.js    ← Shared parser (browser + Node)
-│   └── app.js          ← Browser UI logic
-├── bin/
-│   └── csv2json.js     ← CLI entry point
-├── test/
-│   └── test.js         ← 18 tests, zero dependencies
-├── sample.csv          ← Example file
-└── package.json
-```
-
----
-
-## 🧪 Tests
-
-```bash
+```sh
+node bin/csv2json.js sample.csv --stdout
+node bin/csv2json.js sample.csv --text id --format split -o out.json
+node bin/csv2json.js sample.csv -o people.json
+node bin/csv2json.js people.json --reverse -o restored.csv
+node bin/csv2json.js --help
 npm test
-# 18 passed, 0 failed
 ```
 
----
+Use `--format array` (default), `object` (keyed), or `split`. Repeat `--text` to preserve columns. Browser column renaming is interactive. Output paths can overwrite existing files, so choose new destinations.
 
-## License
+## Limits
 
-MIT © 2024
+- JSON input must be a nonempty array of flat objects with unique property names. Use quoted strings for IDs and high-precision decimals. Specify a delimiter for reverse conversion or use the comma default.
+- CSV cannot distinguish missing properties, nulls and empty strings on export. Quoted CSV fields can still be interpreted as formulas by spreadsheet software. Import untrusted data as text.
+- Conversion happens in memory. Browser uploads are limited to 50 MB. Large inputs can temporarily block the interface. The preview is abbreviated, downloads are complete.
+
+## Tests
+
+Run `npm test` for the parser and CLI. CI also runs Chrome at 390 and 1440 pixels and saves screenshots.
+
+MIT

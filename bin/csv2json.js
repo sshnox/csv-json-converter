@@ -34,6 +34,8 @@ function help() {
 
   ${c.bold('Options:')}
     ${c.green('-o, --output <file>')}      Output file path (default: same name as input)
+    --reverse                  Convert a flat JSON array to CSV
+    --text <column>            Keep a column as text (repeatable)
     ${c.green('--output-dir <dir>')}       Output directory for batch conversion
     ${c.green('-d, --delimiter <char>')}   CSV delimiter: auto | , | ; | \\t | |   [default: auto]
     ${c.green('--no-header')}              Treat first row as data, not headers
@@ -91,6 +93,8 @@ function parseArgs(argv) {
       case '-o': case '--output':    opts.output    = next(); break;
       case '--output-dir':           opts.outputDir = next(); break;
       case '-d': case '--delimiter': opts.delimiter = next(); break;
+      case '--reverse': opts.reverse = true; break;
+      case '--text': (opts.textColumns ||= []).push(next()); break;
       case '--no-header':  opts.header    = false; break;
       case '--no-types':   opts.autoTypes = false; break;
       case '--no-nulls':   opts.nullEmpty = false; break;
@@ -107,6 +111,7 @@ function parseArgs(argv) {
         files.push(a);
     }
   }
+  if (opts.stdout) opts.quiet = true;
   return { files, opts };
 }
 
@@ -118,6 +123,12 @@ function fmtBytes(n) {
 }
 
 // ── Convert a single file ────────────────────────────────────────
+function destination(file, opts) {
+  const ext = opts.reverse ? '.csv' : '.json';
+  const parsed = path.parse(file);
+  return path.join(opts.outputDir || parsed.dir, parsed.name + ext);
+}
+
 function convertFile(inputPath, opts, outputPath) {
   const csv = fs.readFileSync(inputPath, 'utf8');
   const t0  = Date.now();
@@ -129,7 +140,7 @@ function convertFile(inputPath, opts, outputPath) {
     return;
   }
 
-  const outFile = outputPath || inputPath.replace(/\.csv$/i, '.json');
+  const outFile = outputPath || destination(inputPath,opts);
   fs.writeFileSync(outFile, result.json, 'utf8');
 
   if (!opts.quiet) {
@@ -206,6 +217,13 @@ async function main() {
     }
   }
 
+  const targets = expanded.map(file=>path.resolve(opts.output || destination(file,opts)));
+  const sources = new Set(expanded.map(file=>path.resolve(file)));
+  if (!expanded.length || (opts.stdout && expanded.length > 1) ||
+      (!opts.stdout && (new Set(targets).size !== targets.length || targets.some(t=>sources.has(t))))) {
+    console.error('Choose distinct input and output files and one input for stdout.');
+    process.exit(1);
+  }
   if (!opts.quiet) {
     console.log(`\n  ${c.cyan(c.bold('[CSV→JSON]'))}  converting ${expanded.length} file${expanded.length !== 1 ? 's' : ''}\n`);
   }
@@ -221,7 +239,7 @@ async function main() {
     let outputPath = opts.output;
     if (opts.outputDir) {
       if (!fs.existsSync(opts.outputDir)) fs.mkdirSync(opts.outputDir, { recursive: true });
-      outputPath = path.join(opts.outputDir, path.basename(filePath).replace(/\.csv$/i, '.json'));
+      outputPath = destination(filePath,opts);
     }
 
     try {

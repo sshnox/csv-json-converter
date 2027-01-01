@@ -1,220 +1,139 @@
-/**
- * csv-converter.js
- * Shared CSV → JSON conversion engine.
- * Works in both browser (window.CsvConverter) and Node.js (module.exports).
- */
-
-(function (global) {
-  'use strict';
-
-  /* ── CSV Parser ─────────────────────────────────────────────── */
-
-  /**
-   * Detect the most likely delimiter from the first few lines.
-   */
+'use strict';
+(function (root) {
   function detectDelimiter(text) {
-    const sample = text.slice(0, 4096);
-    const candidates = [',', ';', '\t', '|'];
-    let best = ',', bestCount = -1;
-    for (const d of candidates) {
-      // Count occurrences outside of quotes in first line
-      const firstLine = sample.split('\n')[0];
-      let inQuote = false, count = 0;
-      for (const ch of firstLine) {
-        if (ch === '"') inQuote = !inQuote;
-        else if (ch === d && !inQuote) count++;
-      }
-      if (count > bestCount) { bestCount = count; best = d; }
+    const counts = new Map([',',';','\t','|'].map(c => [c,0]));
+    let quoted = false;
+    for (const c of text.trimStart()) {
+      if (c === '"') quoted = !quoted;
+      if (quoted) continue;
+      if (c === '\r' || c === '\n') break;
+      if (counts.has(c)) counts.set(c, counts.get(c)+1);
     }
-    return best;
+    return [...counts].sort((a,b)=>b[1]-a[1])[0][0];
   }
 
-  /**
-   * Parse a single CSV line respecting RFC 4180 quoting.
-   */
-  function parseLine(line, delimiter) {
-    const fields = [];
-    let field = '';
-    let inQuote = false;
-    let i = 0;
-
-    while (i < line.length) {
-      const ch = line[i];
-
-      if (inQuote) {
-        if (ch === '"') {
-          // Escaped quote?
-          if (line[i + 1] === '"') { field += '"'; i += 2; continue; }
-          inQuote = false;
-        } else {
-          field += ch;
+  // Consume one logical record at a time, retaining embedded line endings.
+  function* rows(text, delimiter) {
+    let fields = [], value = '', quoted = false, closed = false, row = 1;
+    for (let i=0; i<=text.length; i++) {
+      const c = text[i];
+      if (quoted) {
+        if (c === undefined) throw Error('Row '+row+': unclosed quote');
+        if (c !== '"') value += c;
+        else if (text[i+1] === '"') { value += '"'; i++; }
+        else { quoted = false; closed = true; }
+      } else if (c === delimiter || c === '\n' || c === '\r' || c === undefined) {
+        if (c === delimiter) fields.push(value);
+        else {
+          if (fields.length || value || closed) {
+            fields.push(value);
+            yield fields;
+            row++;
+          }
+          fields = [];
+          if (c === '\r' && text[i+1] === '\n') i++;
         }
-      } else {
-        if (ch === '"') {
-          inQuote = true;
-        } else if (ch === delimiter) {
-          fields.push(field);
-          field = '';
-        } else {
-          field += ch;
-        }
-      }
-      i++;
+        value = '';
+        closed = false;
+      } else if (closed || (c === '"' && value)) {
+        throw Error('Row '+row+': unexpected character near quote');
+      } else if (c === '"') quoted = true;
+      else value += c;
     }
-
-    fields.push(field); // last field
-    return fields;
   }
 
-  /**
-   * Split CSV text into rows, handling multi-line quoted fields.
-   */
-  function splitRows(text) {
-    const rows = [];
-    let current = '';
-    let inQuote = false;
-
-    for (let i = 0; i < text.length; i++) {
-      const ch = text[i];
-      if (ch === '"') inQuote = !inQuote;
-      if ((ch === '\n' || (ch === '\r' && text[i + 1] === '\n')) && !inQuote) {
-        if (ch === '\r') i++; // skip \n of \r\n
-        if (current !== '') rows.push(current);
-        current = '';
-      } else if (ch !== '\r') {
-        current += ch;
-      }
-    }
-    if (current.trim()) rows.push(current);
-    return rows;
-  }
-
-  /* ── Type casting ───────────────────────────────────────────── */
-
-  function castValue(raw, opts) {
-    if (opts.nullEmpty && raw === '') return null;
-
-    if (opts.autoTypes) {
-      // Boolean
-      if (raw === 'true' || raw === 'TRUE')  return true;
-      if (raw === 'false' || raw === 'FALSE') return false;
-
-      // Number — guard against empty and pure-whitespace
-      const trimmed = raw.trim();
-      if (trimmed !== '' && !isNaN(trimmed) && trimmed !== '') {
-        const n = Number(trimmed);
-        if (!isNaN(n)) return n;
-      }
-    }
-
+  function cast(raw, opts, type) {
+    if (type === 'text') return raw;
+    if (raw === '' && opts.nullEmpty) return null;
+    if (!opts.autoTypes && !type) return raw;
+    if (/^(true|false)$/i.test(raw)) return raw.toLowerCase() === 'true';
+    // Require a round trip before automatically treating a token as numeric.
+    const n = Number(raw);
+    if (String(n) === raw && Number.isFinite(n) &&
+        (!Number.isInteger(n) || Number.isSafeInteger(n))) return n;
     return raw;
   }
 
-  /* ── Main converter ─────────────────────────────────────────── */
-
-  /**
-   * Convert CSV text to JSON.
-   *
-   * @param {string} csvText  - Raw CSV string
-   * @param {Object} options
-   *   delimiter  {string}  'auto' | ',' | ';' | '\t' | '|'
-   *   header     {boolean} treat first row as headers
-   *   autoTypes  {boolean} cast numbers/booleans
-   *   nullEmpty  {boolean} convert empty strings to null
-   *   format     {string}  'array' | 'object' | 'split'
-   *   indent     {number|string} JSON indent (0 = minified, 'tab')
-   *
-   * @returns {{ json: string, rows: number, cols: number, records: any[] }}
-   */
-  function convert(csvText, options) {
-    const opts = Object.assign({
-      delimiter: 'auto',
-      header:    true,
-      autoTypes: true,
-      nullEmpty: true,
-      format:    'array',
-      indent:    2,
-    }, options);
-
-    if (!csvText || !csvText.trim()) {
-      throw new Error('CSV input is empty.');
-    }
-
-    const delimiter = opts.delimiter === 'auto'
-      ? detectDelimiter(csvText)
-      : (opts.delimiter === '\\t' ? '\t' : opts.delimiter);
-
-    const rawRows = splitRows(csvText);
-    if (rawRows.length === 0) throw new Error('No rows found in CSV.');
-
-    let headers = [];
-    let dataRows = rawRows;
-
-    if (opts.header) {
-      headers = parseLine(rawRows[0], delimiter).map(h => h.trim() || `col_${0}`);
-      dataRows = rawRows.slice(1);
-    } else {
-      // Generate column names: col_0, col_1, ...
-      const firstCols = parseLine(rawRows[0], delimiter).length;
-      headers = Array.from({ length: firstCols }, (_, i) => `col_${i}`);
-    }
-
-    // Ensure unique headers
-    const seen = {};
-    headers = headers.map(h => {
-      if (seen[h] !== undefined) { seen[h]++; return `${h}_${seen[h]}`; }
-      seen[h] = 0; return h;
-    });
-
-    // Parse each row
-    const records = dataRows
-      .filter(r => r.trim())
-      .map((row, ri) => {
-        const fields = parseLine(row, delimiter);
-        const obj = {};
-        headers.forEach((h, i) => {
-          const raw = i < fields.length ? fields[i] : '';
-          obj[h] = castValue(raw, opts);
+  function convert(text, options={}) {
+    const opts = {header:true, autoTypes:true, nullEmpty:true, format:'array', indent:2, ...options};
+    text = text.replace(/^\uFEFF/,'');
+    if (!text.trim()) throw Error('CSV input is empty.');
+    const reverse = opts.reverse;
+    let d = opts.delimiter ?? 'auto';
+    if (d === 'auto') d = reverse ? ',' : detectDelimiter(text);
+    if (d === '\\t') d = '\t';
+    if (d.length !== 1 || /["\r\n]/.test(d)) throw Error('Choose a single delimiter.');
+    if (reverse) return toCSV(text,d);
+    if (!['array','object','split'].includes(opts.format)) throw Error('Unknown output format');
+    const records = [], keyed = Object.create(null);
+    let headers, original, row = 0;
+    for (const fields of rows(text,d)) {
+      row++;
+      if (!headers) {
+        const used = new Set();
+        headers = fields.map((v,i)=>{
+          const base = (opts.header && v.trim()) || 'col_'+i;
+          let name = base, k = 0;
+          while (used.has(name)) name = base+'_'+(++k);
+          used.add(name);
+          return name;
         });
-        return obj;
+        original = headers;
+        headers = original.map((name,i)=>opts.names?.[i]?.trim() || name);
+        if (new Set(headers).size !== headers.length) throw Error('Column names must be unique');
+        if (opts.header) continue;
+      }
+      if (fields.length !== headers.length)
+        throw Error('Row '+row+': expected '+headers.length+' columns, found '+fields.length);
+      const record = Object.create(null);
+      headers.forEach((name,i)=> {
+        record[name] = cast(fields[i], opts, opts.textColumns?.includes(original[i]) ? 'text' : null);
       });
-
-    // Build output
-    let output;
-    const indent = opts.indent === 'tab' ? '\t'
-                 : opts.indent === 0 || opts.indent === '0' ? undefined
-                 : Number(opts.indent) || 2;
-
-    if (opts.format === 'object') {
-      const key = headers[0];
-      output = {};
-      records.forEach(r => { output[r[key]] = r; });
-    } else if (opts.format === 'split') {
-      output = {
-        columns: headers,
-        rows: records.map(r => headers.map(h => r[h])),
-      };
-    } else {
-      output = records;
+      if (opts.format === 'object') {
+        const key = record[headers[0]];
+        if (!fields[0].trim()) throw Error('Row '+row+': empty key');
+        if (key in keyed) throw Error('Row '+row+': duplicate key '+key);
+        keyed[key] = record;
+      }
+      records.push(record);
     }
-
-    return {
-      json:    JSON.stringify(output, null, indent),
-      records,
-      rows:    records.length,
-      cols:    headers.length,
-      headers,
-      delimiter,
-    };
+    for (const name of opts.textColumns || [])
+      if (!original.includes(name)) throw Error('Unknown text column: '+name);
+    const output = opts.format === 'object' ? keyed : opts.format === 'split'
+      ? {columns:headers, rows:records.map(r=>headers.map(h=>r[h]))} : records;
+    return {json:JSON.stringify(output,null,opts.indent === 'tab' ? '\t' : Number(opts.indent)),
+      records,headers,original,rows:records.length,cols:headers.length,delimiter:d};
   }
 
-  /* ── Export ─────────────────────────────────────────────────── */
-  const CsvConverter = { convert, detectDelimiter, parseLine };
-
-  if (typeof module !== 'undefined' && module.exports) {
-    module.exports = CsvConverter;
-  } else {
-    global.CsvConverter = CsvConverter;
+  function toCSV(text,d) {
+    const records = JSON.parse(text.replace(/^\uFEFF/,''), (key,v,context)=>{
+      if (typeof v === 'number' && (!Number.isFinite(v) ||
+          (Number.isInteger(v) && !Number.isSafeInteger(v)))) {
+        if (context?.source) return context.source;
+        throw Error('Quote large numeric IDs in JSON before exporting');
+      }
+      return v;
+    });
+    if (!Array.isArray(records) || !records.length) throw Error('Use a nonempty JSON array of flat objects.');
+    const names = new Set();
+    records.forEach((r,i)=>{
+      if (!r || typeof r !== 'object' || Array.isArray(r)) throw Error('Row '+(i+1)+': expected an object');
+      for (const [k,v] of Object.entries(r)) {
+        if (v !== null && typeof v === 'object') throw Error('Row '+(i+1)+': nested value in '+k);
+        names.add(k);
+      }
+    });
+    if (!names.size) throw Error('No columns found');
+    const headers = [...names];
+    function quote(value) {
+      const s = String(value ?? '');
+      return !s || s.includes(d) || /["\n\r]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s;
+    }
+    const lines = [headers.map(quote).join(d)];
+    for (const r of records) lines.push(headers.map(h=>quote(Object.prototype.hasOwnProperty.call(r,h) ? r[h] : null)).join(d));
+    return {json:lines.join('\r\n'),records,headers,rows:records.length,cols:headers.length,delimiter:d};
   }
-
-}(typeof window !== 'undefined' ? window : global));
+  const api = {convert,detectDelimiter,parseLine:(line,d=',')=>rows(line,d).next().value || ['']};
+  if (typeof module !== 'undefined') module.exports = api;
+  else root.CsvConverter = api;
+})(globalThis);
