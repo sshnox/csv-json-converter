@@ -63,7 +63,7 @@ function run(){
     if(input.value.length<100000) return accept(CsvConverter.convert(input.value,options));
     const source=installConverter.toString()+';installConverter(self);onmessage='+processInput.toString();
     const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
-    try{worker=new Worker(url);}finally{URL.revokeObjectURL(url);}
+    worker=new Worker(url);setTimeout(()=>URL.revokeObjectURL(url),10000);
     const active=worker;
     $('status').textContent='Converting in background…';
     active.onmessage=({data})=>{
