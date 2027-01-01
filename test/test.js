@@ -17,6 +17,13 @@ test('detects comma', () => eq(detectDelimiter('a,b,c\n1,2,3'), ','));
 test('detects semicolon', () => eq(detectDelimiter('a;b;c\n1;2;3'), ';'));
 test('detects tab', () => eq(detectDelimiter('a\tb\tc\n1\t2\t3'), '\t'));
 
+test('detects a leading tab after empty lines', () => eq(detectDelimiter('\r\n\tname\r\n7\tAlice'), '\t'));
+test('preserves an empty first TSV header cell in auto mode', () => {
+  const r = convert('\tname\n7\tAlice');
+  eq(r.headers, ['col_0', 'name']);
+  eq(JSON.parse(r.json), [{col_0: 7, name: 'Alice'}]);
+});
+
 // ── Basic conversion ──────────────────────────────────────────
 test('basic array output', () => {
   const r = convert('name,age\nAlice,30\nBob,25');

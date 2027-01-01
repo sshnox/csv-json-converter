@@ -3,7 +3,8 @@ function installConverter(root) {
   function detectDelimiter(text) {
     const counts = new Map([',',';','\t','|'].map(c => [c,0]));
     let quoted = false;
-    for (const c of text.trimStart()) {
+    // Skip leading empty lines without stripping tab delimiters.
+    for (const c of text.replace(/^[\r\n]+/, '')) {
       if (c === '"') quoted = !quoted;
       if (quoted) continue;
       if (c === '\r' || c === '\n') break;
