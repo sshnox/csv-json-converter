@@ -1,7 +1,7 @@
 {
   "name": "csv2json-cli",
-  "version": "2.0.0-rc.1",
-  "description": "Convert CSV files to JSON — browser drag-and-drop UI + Node.js CLI",
+  "version": "2.0.0",
+  "description": "Convert CSV and JSON in both directions — browser drag-and-drop UI + Node.js CLI",
   "main": "js/converter.js",
   "bin": {
     "csv2json": "./bin/csv2json.js"

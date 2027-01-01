@@ -1,5 +1,5 @@
 'use strict';
-(function (root) {
+function installConverter(root) {
   function detectDelimiter(text) {
     const counts = new Map([',',';','\t','|'].map(c => [c,0]));
     let quoted = false;
@@ -136,4 +136,5 @@
   const api = {convert,detectDelimiter,parseLine:(line,d=',')=>rows(line,d).next().value || ['']};
   if (typeof module !== 'undefined') module.exports = api;
   else root.CsvConverter = api;
-})(globalThis);
+}
+installConverter(globalThis);

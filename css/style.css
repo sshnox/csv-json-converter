@@ -31,3 +31,8 @@ td,th{border:1px solid var(--line);padding:7px 12px}th{color:var(--accent);backg
 details,footer,#mapping{margin:16px 0}
 #mapping div{overflow-wrap:anywhere;display:flex;flex-wrap:wrap;gap:10px}
 @media(max-width:850px){.panes,#mapping{grid-template-columns:1fr}textarea,#preview{height:260px}.bar{padding:10px;gap:5px;font-size:12px}.settings{gap:8px}#sample{margin:0}header{padding:12px 0}.brand{font-size:15px}small{display:none}}
+.key{color:var(--accent)}
+.literal{color:#ffbc7e}
+:root[data-theme=paper] .literal{color:#6744a5}
+.drag{outline:3px dashed var(--accent);outline-offset:-6px}
+#search{width:100%;padding:12px;background:var(--card);color:var(--fg);border:1px solid var(--line)}

@@ -111,6 +111,8 @@ function parseArgs(argv) {
         files.push(a);
     }
   }
+  if ([opts.output,opts.outputDir,opts.stdout].filter(Boolean).length>1) throw Error("Choose one output destination");
+  if (opts.stdin && (opts.outputDir || files.length)) throw Error("Use stdin without file paths or output directory");
   if (opts.stdout) opts.quiet = true;
   return { files, opts };
 }
